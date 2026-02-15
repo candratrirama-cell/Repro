@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>repro — Engine Console</title>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #050505; color: #cbd5e1; }
+        .repro-gradient { background: linear-gradient(135deg, #22d3ee 0%, #3b82f6 100%); }
+        .glass { background: rgba(15, 15, 15, 0.8); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.1); }
+        .mono { font-family: 'JetBrains Mono', monospace; }
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+    </style>
+</head>
+<body class="min-h-screen">
+
+    <div id="app"></div>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyAa1YQqXXUn3ssriyyhl6mYHo47-rOcnmg",
+            authDomain: "tools-ab6a6.firebaseapp.com",
+            databaseURL: "https://tools-ab6a6-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "tools-ab6a6",
+            storageBucket: "tools-ab6a6.firebasestorage.app",
+            messagingSenderId: "1052074462643",
+            appId: "1:1052074462643:web:b5cc8c3083889dfe514fc6",
+            measurementId: "G-687CBB1XHL"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+
+        function init() {
+            const params = new URLSearchParams(window.location.search);
+            const p = params.get('p');
+            if (p) loadProject(p);
+            else checkAuth();
+        }
+
+        function checkAuth() {
+            localStorage.getItem('repro_session') === 'true' ? showDashboard() : showLanding();
+        }
+
+        // --- CORE LOGIC ---
+        function loadProject(name) {
+            database.ref('deployments/' + name).once('value').then((snapshot) => {
+                const data = snapshot.val();
+                if (data) {
+                    // Update Trafik (+1 visitor)
+                    database.ref('deployments/' + name + '/views').transaction((current) => (current || 0) + 1);
+                    document.open();
+                    document.write(data.html_content);
+                    document.close();
+                } else {
+                    document.body.innerHTML = `<div class="p-20 text-center mono text-red-400 text-sm">ERR_NODE_NOT_FOUND: ${name}</div>`;
+                }
+            });
+        }
+
+        async function handleDeploy() {
+            const nameInput = document.getElementById('proj-name');
+            const name = nameInput.value.toLowerCase().trim().replace(/[^a-z0-9]/g, '');
+            const fileInput = document.getElementById('f');
+            const logBox = document.getElementById('live-logs');
+
+            if (!name || !fileInput.files[0]) {
+                addLog("ERROR: Project name or file missing", "text-red-400");
+                return;
+            }
+
+            addLog(`Initializing deployment for: ${name}...`, "text-cyan-400");
+            
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                database.ref('deployments/' + name).set({
+                    html_content: e.target.result,
+                    views: 0,
+                    timestamp: Date.now()
+                }).then(() => {
+                    addLog(`SUCCESS: ${name} is now live.`, "text-green-400");
+                    setTimeout(() => location.reload(), 1500);
+                }).catch(err => addLog(`CRITICAL_ERROR: ${err.message}`, "text-red-400"));
+            };
+            reader.readAsText(fileInput.files[0]);
+        }
+
+        function addLog(msg, colorClass) {
+            const logBox = document.getElementById('live-logs');
+            const time = new Date().toLocaleTimeString();
+            logBox.innerHTML += `<div class="${colorClass} mb-1">[${time}] ${msg}</div>`;
+            logBox.scrollTop = logBox.scrollHeight;
+        }
+
+        // --- UI VIEWS ---
+        function showLanding() {
+            document.getElementById('app').innerHTML = `
+                <div class="flex items-center justify-center min-h-screen p-6">
+                    <div class="glass p-8 rounded-2xl w-full max-w-sm">
+                        <div class="text-center mb-6">
+                            <div class="w-12 h-12 repro-gradient rounded-xl flex items-center justify-center text-black font-black italic mx-auto mb-4">R</div>
+                            <h1 class="text-xl font-bold text-white uppercase tracking-tighter">Repro Engine</h1>
+                        </div>
+                        <input type="password" id="pass-input" class="w-full bg-black/50 border border-white/10 rounded-lg p-3 text-white mb-4 focus:border-cyan-500 outline-none" placeholder="Access Key">
+                        <button onclick="login()" class="w-full repro-gradient text-black font-bold py-3 rounded-lg">Authorize</button>
+                    </div>
+                </div>`;
+        }
+
+        function login() {
+            if(document.getElementById('pass-input').value === 'repro2026') {
+                localStorage.setItem('repro_session', 'true');
+                showDashboard();
+            } else alert('Wrong Key');
+        }
+
+        async function showDashboard() {
+            document.getElementById('app').innerHTML = `
+                <nav class="border-b border-white/5 glass px-6 h-14 flex items-center justify-between sticky top-0 z-50">
+                    <div class="flex items-center gap-2">
+                        <div class="w-6 h-6 repro-gradient rounded flex items-center justify-center text-black font-black italic text-[10px]">R</div>
+                        <span class="font-bold text-white text-sm">REPRO_CONSOLE</span>
+                    </div>
+                    <button onclick="logout()" class="text-[10px] text-slate-500 hover:text-white uppercase font-bold">Terminate</button>
+                </nav>
+
+                <div class="max-w-6xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div class="lg:col-span-1 space-y-6">
+                        <div class="glass p-6 rounded-2xl">
+                            <h2 class="text-sm font-bold text-white mb-4 uppercase tracking-widest">New Deployment</h2>
+                            <input type="text" id="proj-name" class="w-full bg-black/40 border border-white/10 rounded-lg p-3 text-sm mb-4" placeholder="Path name (e.g. kuki)">
+                            <input type="file" id="f" class="hidden" accept=".html">
+                            <div onclick="document.getElementById('f').click()" class="border-2 border-dashed border-white/5 rounded-xl p-6 text-center cursor-pointer mb-4 hover:bg-white/5 transition">
+                                <span class="text-[10px] text-slate-500 font-bold uppercase">Select HTML File</span>
+                            </div>
+                            <button onclick="handleDeploy()" class="w-full repro-gradient text-black font-bold py-3 rounded-xl text-xs uppercase tracking-widest">Deploy</button>
+                        </div>
+                        
+                        <div class="glass p-6 rounded-2xl">
+                            <h2 class="text-sm font-bold text-white mb-4 uppercase tracking-widest">Live Logs</h2>
+                            <div id="live-logs" class="h-40 overflow-y-auto font-mono text-[10px] p-2 bg-black/20 rounded">
+                                <div class="text-slate-600 italic">Console initialized...</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="lg:col-span-2">
+                        <div class="glass p-6 rounded-2xl min-h-[500px]">
+                            <h2 class="text-sm font-bold text-white mb-6 uppercase tracking-widest">Project Analytics</h2>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left text-xs">
+                                    <thead class="text-slate-500 border-b border-white/5 font-bold uppercase">
+                                        <tr>
+                                            <th class="pb-3">Path</th>
+                                            <th class="pb-3">Traffic (Views)</th>
+                                            <th class="pb-3 text-right">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="project-list" class="text-slate-300">
+                                        </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>`;
+            
+            loadProjectList();
+        }
+
+        function loadProjectList() {
+            database.ref('deployments').on('value', (snapshot) => {
+                const list = document.getElementById('project-list');
+                list.innerHTML = "";
+                snapshot.forEach((child) => {
+                    const name = child.key;
+                    const views = child.val().views || 0;
+                    list.innerHTML += `
+                        <tr class="border-b border-white/5 hover:bg-white/[0.02]">
+                            <td class="py-4 font-mono text-cyan-400">/${name}</td>
+                            <td class="py-4">
+                                <span class="bg-cyan-500/10 text-cyan-400 px-2 py-1 rounded text-[10px]">${views} Visitors</span>
+                            </td>
+                            <td class="py-4 text-right">
+                                <a href="?p=${name}" target="_blank" class="text-white hover:text-cyan-400 font-bold">OPEN</a>
+                            </td>
+                        </tr>`;
+                });
+            });
+        }
+
+        function logout() { localStorage.removeItem('repro_session'); location.reload(); }
+        init();
+    </script>
+</body>
+</html>
